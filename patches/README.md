@@ -4,7 +4,7 @@
 
 ## 基线
 
-`FEX-2611.1` = `4f9c1f1e36`（2026-11-11），官方 release tag。上游 `main` 比它新 112 commits。
+`FEX-2612` = `76adaa0f69`（2026-12-04），官方 release tag。
 
 主线自带 `Source/Windows/ARM64EC` 与 `Source/Windows/WOW64`，arm64ec 支持不需要第三方。
 
@@ -26,4 +26,3 @@
 ## 不收
 
 `GameNative/FEX` 是独立初始化历史，对任意分支 compare 都返回 "No common ancestor"，只能当参考实现，不能当基线也不能 cherry-pick。
-</content>

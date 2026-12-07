@@ -1,6 +1,6 @@
 # FEXCore 构建配方
 
-基线 `FEX-2611.1` = `4f9c1f1e36443d22d7655477e34f51b95b685bf1`。
+基线 `FEX-2612` = `76adaa0f69d5534cd4d6978983d3a165ae39242c`。
 
 两份产物，两次独立 CMake 配置，配置参数照官方 `wine_build/action.yml`。
 
@@ -72,7 +72,7 @@ patches 分支 README 登记了 6 条，全部评估过，逐条裁决：
 |---|---|---|---|
 | `#6072` | WOW64 路径 offline code cache 修复 | +79-16 | 不纳入。本项目未启用 `FEX_ENABLECODECACHINGWIP`（`fexcore_env_vars.json` 无此项，源码无引用） |
 | `#5873` | `mmap` MAP_32BIT 地址提示 | +31-15 | 不纳入。改 `LinuxEmulation/LinuxAllocator.cpp`，Linux 侧 |
-| `#6081` | 多线程同时未命中时只编译一次 guest 入口 | 核心 +11 | **候选**，在 2611.1 上 apply --check 通过，未打入。理由是并发锁改动未经真机验证，按 MVP 原则先跑通现有版本 |
+| `#6081` | 多线程同时未命中时只编译一次 guest 入口 | 核心 +11 | **候选**，在 2611.1 上 `apply --check` 通过，2612 上未复验，未打入。理由是并发锁改动未经真机验证，按 MVP 原则先跑通现有版本 |
 | `#5500` | CodeCache `SaveData` 接受多线程 | +814-265 | 不纳入。同 `#6072`，不用 code cache |
 | `#6040` | `LookupCache` 按 `RLIMIT_DATA` 按需提交 | +98-12 | 不纳入。`RLIMIT_DATA` 在本项目场景不设限 |
 | `#5025` | x87 quiet/signalling NaN 传播重实现 | +10006-2390 | 不纳入。万行级重构，上游未合，风险不可控 |
