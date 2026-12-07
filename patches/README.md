@@ -12,6 +12,12 @@
 
 - `experimental/` — 已收集，FEX 仓进入实际出库阶段前不启用
 
+## 已打入
+
+| 提交 | 内容 | 来源 |
+|---|---|---|
+| `Config: ignore unparsable application config instead of dying` | 坏 JSON 只记日志、不再中止 guest；零长度读按无配置处理 | `nicholasx417/WinNative-Components` 的 `patch/fex-appconfig-nonfatal.patch`，上游未采纳 |
+
 ## 已收集
 
 | 补丁 | 来源 | 上游状态 | 说明 |
