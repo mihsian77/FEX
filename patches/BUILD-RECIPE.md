@@ -46,8 +46,10 @@ cmake --build build-wow64 --target wow64fex
 
 | 目标 | 大小 | 形态 | 导出数 |
 |---|---|---|---|
-`wow64fex` | 4,988,928 | PE32+ Aarch64 | 23 |
-`arm64ecfex` | 5,574,656 | PE32+ x86-64（ARM64EC） | 20 |
+`wow64fex` | 5,021,696 | PE32+ Aarch64 | 23 |
+`arm64ecfex` | 5,603,328 | PE32+ x86-64（ARM64EC） | 20 |
+
+大小为 `FEX-2612` 基线加本分支补丁的 Release 产物实测值。
 
 `libarm64ecfex.dll` 的 PE 头 Machine 是 x86-64，这是 ARM64EC 的标准特征，不是编错了。
 
