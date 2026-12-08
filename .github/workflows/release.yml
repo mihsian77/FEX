@@ -1,0 +1,83 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'fex-wow64-*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: wow64fex
+            triple: aarch64-w64-mingw32
+          - target: arm64ecfex
+            triple: arm64ec-w64-mingw32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Resolve llvm-mingw
+        run: |
+          set -euo pipefail
+          TAG=20261202
+          PKG="llvm-mingw-${TAG}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          URL="https://github.com/mstorsjo/llvm-mingw/releases/download/${TAG}/${PKG}"
+          mkdir -p /opt/llvm-mingw
+          curl -fL "$URL" -o /tmp/llvm-mingw.tar.xz
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
+          echo "/opt/llvm-mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+            -DMINGW_TRIPLE=${{ matrix.triple }} \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_LTO=False -DENABLE_ASSERTIONS=False \
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DBUILD_TESTING=False \
+            -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF
+
+      - name: Build
+        run: cmake --build build --target ${{ matrix.target }} --parallel "$(nproc)"
+
+      - name: Verify
+        run: |
+          DLL=$(find build -name "lib${{ matrix.target }}.dll" | head -1)
+          test -n "$DLL" || { echo "dll not produced"; find build -name '*.dll'; exit 1; }
+          file -b "$DLL"
+          ls -l "$DLL"
+          echo "DLL_PATH=$DLL" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.DLL_PATH }}
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          tar -C dist -cJf "${GITHUB_REF_NAME}.tar.xz" libwow64fex.dll libarm64ecfex.dll
+          gh release create "$GITHUB_REF_NAME" "${GITHUB_REF_NAME}.tar.xz" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "FEXCore 交叉编译产物。libwow64fex.dll（PE32+ Aarch64）与 libarm64ecfex.dll（ARM64EC）。"
