@@ -9,6 +9,7 @@
 #include "InvalidationTracker.h"
 #include <windef.h>
 #include <winternl.h>
+#include <processenv.h>
 #include <cstdlib>
 
 // SMC trap granularity must match the host page size. Wine guest pages are 4 KB, but the
