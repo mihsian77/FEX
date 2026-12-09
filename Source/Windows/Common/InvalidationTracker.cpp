@@ -9,6 +9,26 @@
 #include "InvalidationTracker.h"
 #include <windef.h>
 #include <winternl.h>
+#include <unistd.h>
+
+// SMC trap granularity must match the host page size. Wine guest pages are 4 KB, but the
+// underlying mprotect works on host pages (16 KB on iOS and on Android 15+ 16 KB-page devices),
+// where one host page holds four guest pages with the union of their protections. A write trap
+// armed on a single 4 KB page then leaves the host page writable whenever a sibling guest page
+// is untrapped: writes to the trapped page never fault and FEX keeps running stale translations.
+// So traps are armed and released per host page, and a write fault untraps the whole host page.
+static uint64_t TrapPageSize() {
+  static const uint64_t Size = [] {
+    const long HostPageSize = sysconf(_SC_PAGESIZE);
+    return static_cast<uint64_t>(HostPageSize) > FEXCore::Utils::FEX_PAGE_SIZE ? static_cast<uint64_t>(HostPageSize) :
+                                                                                 FEXCore::Utils::FEX_PAGE_SIZE;
+  }();
+  return Size;
+}
+
+static uint64_t TrapPageMask() {
+  return ~(TrapPageSize() - 1);
+}
 
 namespace FEX::Windows {
 InvalidationTracker::InvalidationTracker(FEXCore::Context::Context& CTX, const std::unordered_map<DWORD, FEXCore::Core::InternalThreadState*>& Threads)
@@ -230,13 +250,27 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
     {
       std::scoped_lock Lock(CTX.GetCodeInvalidationMutex());
 
-      InvalidateIntervalInternalLocked(FaultAddress & FEXCore::Utils::FEX_PAGE_MASK, FEXCore::Utils::FEX_PAGE_SIZE);
+      // Host-page granularity, see TrapPageSize(): invalidate and untrap the whole host page,
+      // not just the faulting 4 KB page.
+      const uint64_t TrapPage = FaultAddress & TrapPageMask();
+      InvalidateIntervalInternalLocked(TrapPage, TrapPageSize());
 
-      // Invalidate, then unprotect the faulting page with the compilation lock held to ensure that any racing invalidations are not dropped.
-      ULONG TmpProt;
-      void* TmpAddress = reinterpret_cast<void*>(FaultAddress);
-      SIZE_T TmpSize = 1;
-      NtProtectVirtualMemory(NtCurrentProcess(), &TmpAddress, &TmpSize, UntrapProt, &TmpProt);
+      // Invalidate, then unprotect the host page with the compilation lock held to ensure that any racing invalidations are not dropped.
+      // Each 4 KB guest page gets its own untrap protection: siblings may have been untrapped already or may sit outside the RWX intervals.
+      for (uint64_t Page = TrapPage; Page < TrapPage + TrapPageSize(); Page += FEXCore::Utils::FEX_PAGE_SIZE) {
+        ULONG PageUntrapProt = UntrapProt;
+        if ((Page ^ FaultAddress) & FEXCore::Utils::FEX_PAGE_MASK) {
+          std::shared_lock IntervalLock(IntervalsLock);
+          if (!RWXIntervals.Query(Page).Enclosed) {
+            continue;
+          }
+          PageUntrapProt = GetUntrapProt(Page);
+        }
+        ULONG TmpProt;
+        void* TmpAddress = reinterpret_cast<void*>(Page);
+        SIZE_T TmpSize = FEXCore::Utils::FEX_PAGE_SIZE;
+        NtProtectVirtualMemory(NtCurrentProcess(), &TmpAddress, &TmpSize, PageUntrapProt, &TmpProt);
+      }
     }
     DetectMonoBackpatcherBlock(Thread, HostPc);
     return true;
@@ -339,7 +373,11 @@ void InvalidationTracker::InvalidateIntervalInternalLocked(uint64_t Address, uin
 }
 
 bool InvalidationTracker::ProtectRWXIntervalsInternal(uint64_t Address, uint64_t Size, bool ForWriteLocked) {
-  const auto End = Address + Size;
+  // Host-page granularity, see TrapPageSize(): trap arming covers whole host pages because
+  // mprotect rounds to them anyway.
+  const auto End = (Address + Size + TrapPageSize() - 1) & TrapPageMask();
+  Address &= TrapPageMask();
+  Size = End - Address;
   std::shared_lock Lock(IntervalsLock);
 
   if (SMCDetectionDisabled) {
