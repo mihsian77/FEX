@@ -1,0 +1,47 @@
+name: upstream-watch
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 比对上游 tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          BASE=$(python3 -c "import json;print(json.load(open('ci/upstream-baseline.json'))['tag'])")
+          NEW=$(curl -fsSL "https://api.github.com/repos/FEX-Emu/FEX/tags?per_page=1" \
+            | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['name'])")
+          echo "baseline=$BASE"
+          echo "upstream_latest=$NEW"
+
+          if [ "$NEW" = "$BASE" ]; then
+            echo "上游未出新 tag"
+            exit 0
+          fi
+
+          COUNT=$(gh issue list --state open --search "upstream ${NEW} in:title" \
+            --json number --jq 'length')
+          if [ "$COUNT" -gt 0 ]; then
+            echo "已有对应 issue，跳过"
+            exit 0
+          fi
+
+          gh issue create \
+            --title "upstream: FEX 新 tag ${NEW}" \
+            --body "上游出了新 tag \`${NEW}\`，本仓基线还是 \`${BASE}\`。
+
+          本仓按 tag 跟进，不跟 main。评估合入前先看 \`patches/BUILD-RECIPE.md\` 的 cmake 参数是否还适用。
+
+          对比：https://github.com/FEX-Emu/FEX/compare/${BASE}...${NEW}"
