@@ -3,7 +3,7 @@ name: release
 on:
   push:
     tags:
-      - 'fex-wow64-*'
+      - 'FEX-*-wl*'
 
 permissions:
   contents: write
@@ -76,8 +76,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#FEX-}"
           ls -l dist
-          tar -C dist -cJf "${GITHUB_REF_NAME}.tar.xz" libwow64fex.dll libarm64ecfex.dll
-          gh release create "$GITHUB_REF_NAME" "${GITHUB_REF_NAME}.tar.xz" \
-            --title "$GITHUB_REF_NAME" \
-            --notes "FEXCore 交叉编译产物。libwow64fex.dll（PE32+ Aarch64）与 libarm64ecfex.dll（ARM64EC）。"
+          mkdir -p stage-wow64 stage-arm64ec
+          cp dist/libwow64fex.dll stage-wow64/
+          cp dist/libarm64ecfex.dll stage-arm64ec/
+          tar -C stage-wow64 -cf - libwow64fex.dll | zstd -19 -T0 -o "dist/fex-wow64-${VER}.tzst"
+          tar -C stage-arm64ec -cf - libarm64ecfex.dll | zstd -19 -T0 -o "dist/fex-arm64ec-${VER}.tzst"
+          tar --zstd -tf "dist/fex-wow64-${VER}.tzst" | grep -qx 'libwow64fex.dll' \
+            || { echo "bad wow64 layout"; exit 1; }
+          tar --zstd -tf "dist/fex-arm64ec-${VER}.tzst" | grep -qx 'libarm64ecfex.dll' \
+            || { echo "bad arm64ec layout"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/fex-wow64-${VER}.tzst" \
+            "dist/fex-arm64ec-${VER}.tzst" \
+            --title "FEX ${VER} (WOW64 + ARM64EC)" \
+            --notes "## What's Changed
+          - WOW64 与 ARM64EC 两个变体，分别打包
+          - 基于 FEX-2612，含 WOW64 异常守卫、UnixLib Android、Config 容错、软件中断门修复
+          - 包内分别只有 libwow64fex.dll 与 libarm64ecfex.dll
+
+          ## Known limitations
+          - 未在真机运行验证"
