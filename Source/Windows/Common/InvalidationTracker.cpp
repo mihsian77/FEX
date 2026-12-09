@@ -9,7 +9,7 @@
 #include "InvalidationTracker.h"
 #include <windef.h>
 #include <winternl.h>
-#include <unistd.h>
+#include <cstdlib>
 
 // SMC trap granularity must match the host page size. Wine guest pages are 4 KB, but the
 // underlying mprotect works on host pages (16 KB on iOS and on Android 15+ 16 KB-page devices),
@@ -17,11 +17,24 @@
 // armed on a single 4 KB page then leaves the host page writable whenever a sibling guest page
 // is untrapped: writes to the trapped page never fault and FEX keeps running stale translations.
 // So traps are armed and released per host page, and a write fault untraps the whole host page.
+//
+// The Windows side cannot observe the real host page size (GetSystemInfo always reports 4 KB),
+// so the value comes from the compile-time TRAP_HOST_PAGE_SIZE define, overridable at runtime
+// with the FEX_TRAP_PAGE_SIZE environment variable. Unset, this stays the old 4 KB behaviour.
 static uint64_t TrapPageSize() {
-  static const uint64_t Size = [] {
-    const long HostPageSize = sysconf(_SC_PAGESIZE);
-    return static_cast<uint64_t>(HostPageSize) > FEXCore::Utils::FEX_PAGE_SIZE ? static_cast<uint64_t>(HostPageSize) :
-                                                                                 FEXCore::Utils::FEX_PAGE_SIZE;
+  static const uint64_t Size = []() -> uint64_t {
+    uint64_t Page = FEXCore::Utils::FEX_PAGE_SIZE;
+#ifdef TRAP_HOST_PAGE_SIZE
+    Page = TRAP_HOST_PAGE_SIZE;
+#endif
+    char Env[32];
+    if (GetEnvironmentVariableA("FEX_TRAP_PAGE_SIZE", Env, sizeof(Env))) {
+      const uint64_t Value = std::strtoull(Env, nullptr, 0);
+      if (Value >= FEXCore::Utils::FEX_PAGE_SIZE && !(Value & (Value - 1))) {
+        Page = Value;
+      }
+    }
+    return Page;
   }();
   return Size;
 }
