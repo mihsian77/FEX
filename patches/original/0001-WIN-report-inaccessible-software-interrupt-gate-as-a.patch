@@ -1,0 +1,43 @@
+From fb2773b538ed8e696844d3e3cc89bbbccaefded9 Mon Sep 17 00:00:00 2001
+From: moon279 <209595350+mihsian77@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 11:21:27 +0800
+Subject: [PATCH] WIN: report inaccessible software interrupt gate as access
+ violation
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+INT imm8 撞到不可访问的门时 CPU 抛 #GP 而不是 #UD，原来 default 分支
+只打一行 "Unknown interrupt" 就 break，返回的 EXCEPTION_RECORD 里
+ExceptionCode 没赋过值，guest 收到一个码为 0 的异常，行为完全看
+上层怎么兜。
+
+照 Windows 这边的映射给成 EXCEPTION_ACCESS_VIOLATION，
+ExceptionInformation[1] 填 -1 表示没有具体故障地址，RIP 留在原指令。
+
+影响：只影响 Windows 侧 #GP 且 err_code 低三位为 010 的软件中断路径，
+其他异常码不动。回滚：revert 本笔，回到只打日志的旧行为。
+---
+ Source/Windows/Common/Exception.h | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/Source/Windows/Common/Exception.h b/Source/Windows/Common/Exception.h
+index 9e54a6952..7a8d991c5 100644
+--- a/Source/Windows/Common/Exception.h
++++ b/Source/Windows/Common/Exception.h
+@@ -88,7 +88,14 @@ static inline EXCEPTION_RECORD HandleGuestException(FEXCore::Core::CpuStateFrame
+           Dst.ExceptionInformation[0] = Rax;
+           // Note that ExceptionAddress doesn't equal the reported context RIP here, this discrepancy expected and not having it can trigger anti-debug logic.
+           return Dst;
+-        default: LogMan::Msg::EFmt("Unknown interrupt: 0x{:X}", Fault.err_code >> 3); break;
++        default:
++          // An inaccessible INT imm8 gate raises #GP, not #UD. Match the
++          // Windows access-violation record and leave RIP on the instruction.
++          Dst.ExceptionCode = EXCEPTION_ACCESS_VIOLATION;
++          Dst.NumberParameters = 2;
++          Dst.ExceptionInformation[0] = 0;
++          Dst.ExceptionInformation[1] = static_cast<TReg>(-1);
++          return Dst;
+         }
+       } else {
+         Dst.ExceptionCode = EXCEPTION_PRIV_INSTRUCTION;

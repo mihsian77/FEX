@@ -1,0 +1,53 @@
+From e6a73ec8d52b9f2960f08cfd3f44b2f2659db021 Mon Sep 17 00:00:00 2001
+From: moon279 <209595350+mihsian77@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 16:49:13 +0800
+Subject: [PATCH] WOW64: guard exception handling before FEX thread
+ initialization
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Exceptions can reach BTCpuResetToConsistentStateImpl during process or
+thread init, before the FEX thread state is published in TLS. The
+profiling accumulator and the call-ret/JIT handlers dereference the
+thread pointer unconditionally, so a fault at that stage would crash
+the exception handler itself. Hand those faults back to Wine, except
+overcommit faults which are process-wide and still get resolved here.
+With the guard in place the thread pointer is non-NULL below, so drop
+the redundant test before the JIT address check.
+
+动机: FEX 线程未初始化期间到达的异常会让异常处理器自身解引用空指针崩溃。
+影响: 仅影响 WOW64 异常入口的空线程分支; 已初始化线程的处理路径不变。
+回滚: revert 本提交即可, 无数据迁移。
+---
+ Source/Windows/WOW64/Module.cpp | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/Source/Windows/WOW64/Module.cpp b/Source/Windows/WOW64/Module.cpp
+index c0a35ae5f..f67fd298c 100644
+--- a/Source/Windows/WOW64/Module.cpp
++++ b/Source/Windows/WOW64/Module.cpp
+@@ -901,6 +901,14 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+   auto* Context = Ptrs->ContextRecord;
+   auto* Exception = Ptrs->ExceptionRecord;
+   auto Thread = GetTLS().ThreadState();
++  // Exceptions can arrive during process/thread initialization, before the FEX
++  // thread is published in TLS. Profiling and the JIT handlers dereference it,
++  // so let Wine dispatch these faults instead of recursively faulting here.
++  // Overcommit faults are process-wide and can still be handled at this stage.
++  if (!Thread) {
++    return Exception->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && OvercommitTracker &&
++           OvercommitTracker->HandleAccessViolation(static_cast<uint64_t>(Exception->ExceptionInformation[1]));
++  }
+   FEXCORE_PROFILE_ACCUMULATION(Thread, AccumulatedSignalTime);
+ 
+   if (Exception->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
+@@ -946,7 +954,7 @@ bool BTCpuResetToConsistentStateImpl(EXCEPTION_POINTERS* Ptrs) {
+     NtTerminateProcess(NtCurrentProcess(), 0x42);
+   }
+ 
+-  if (!Thread || !IsAddressInJit(Context->Pc)) {
++  if (!IsAddressInJit(Context->Pc)) {
+     return false;
+   }
+ 

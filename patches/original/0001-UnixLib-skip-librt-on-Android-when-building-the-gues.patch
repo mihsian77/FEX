@@ -1,0 +1,36 @@
+From 29161c60714550809b458e77aafb7abba225ce92 Mon Sep 17 00:00:00 2001
+From: moon279 <209595350+mihsian77@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 16:49:33 +0800
+Subject: [PATCH] UnixLib: skip librt on Android when building the guest-side
+ SOs
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Android's bionic puts clock_gettime and friends in libc; there is no
+separate librt, so the unconditional rt link breaks an NDK build of
+the wow64fex/arm64ecfex UnixLib SOs. Keep the link on every other
+platform.
+
+动机: Android NDK 下无独立 librt, 链接 rt 会让 UnixLib SO 构建失败。
+影响: 仅 Source/Windows/UnixLib 的构建脚本, 非 Android 平台行为不变。
+回滚: revert 本提交即可。
+---
+ Source/Windows/UnixLib/CMakeLists.txt | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/Source/Windows/UnixLib/CMakeLists.txt b/Source/Windows/UnixLib/CMakeLists.txt
+index 37eda6aa0..230fbd217 100644
+--- a/Source/Windows/UnixLib/CMakeLists.txt
++++ b/Source/Windows/UnixLib/CMakeLists.txt
+@@ -6,7 +6,9 @@ include(GNUInstallDirs)
+ function(CreateLib TargetName LibName)
+   add_library(${TargetName} SHARED FEXUnixLib.cpp)
+   set_target_properties(${TargetName} PROPERTIES OUTPUT_NAME ${LibName} PREFIX "lib" SUFFIX ".so")
+-  target_link_libraries(${TargetName} PRIVATE rt)
++  if (NOT ANDROID)
++    target_link_libraries(${TargetName} PRIVATE rt)
++  endif()
+   install(TARGETS ${TargetName} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT Runtime)
+ endfunction()
+ 
