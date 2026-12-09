@@ -17,6 +17,7 @@
 | 提交 | 内容 | 来源 |
 |---|---|---|
 | `Config: ignore unparsable application config instead of dying` | 坏 JSON 只记日志、不再中止 guest；零长度读按无配置处理 | `nicholasx417/WinNative-Components` 的 `patch/fex-appconfig-nonfatal.patch`，上游未采纳 |
+| `Windows: arm and untrap SMC write traps per host page` | 16K 宿主页下写陷阱按宿主页武装/解除，写错误按宿主页失效并逐页解除，防 SMC 跑旧翻译；宿主页大小运行时取 `sysconf`，4K 宿主页行为不变 | 问题分析参考 `willfaust/Madeira` 的 `build/fex-patches/0001-windows-ios-smc-traps-per-16k-host-page.patch`（GPL-3.0），代码按本仓结构独立实现 |
 
 ## 已收集
 
