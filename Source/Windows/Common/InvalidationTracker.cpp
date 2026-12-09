@@ -9,7 +9,6 @@
 #include "InvalidationTracker.h"
 #include <windef.h>
 #include <winternl.h>
-#include <processenv.h>
 #include <cstdlib>
 
 // SMC trap granularity must match the host page size. Wine guest pages are 4 KB, but the
@@ -28,12 +27,38 @@ static uint64_t TrapPageSize() {
 #ifdef TRAP_HOST_PAGE_SIZE
     Page = TRAP_HOST_PAGE_SIZE;
 #endif
-    char Env[32];
-    if (GetEnvironmentVariableA("FEX_TRAP_PAGE_SIZE", Env, sizeof(Env))) {
-      const uint64_t Value = std::strtoull(Env, nullptr, 0);
-      if (Value >= FEXCore::Utils::FEX_PAGE_SIZE && !(Value & (Value - 1))) {
-        Page = Value;
+    // Environment override, read from the PEB environment block directly: this module only
+    // links ntdll, kernel32's GetEnvironmentVariableA is not available here.
+    static const wchar_t Prefix[] = L"FEX_TRAP_PAGE_SIZE=";
+    constexpr size_t PrefixLen = (sizeof(Prefix) / sizeof(wchar_t)) - 1;
+    for (const wchar_t* Entry = static_cast<const wchar_t*>(NtCurrentTeb()->Peb->ProcessParameters->Environment); *Entry;) {
+      size_t Len = 0;
+      while (Entry[Len]) {
+        ++Len;
       }
+      if (Len > PrefixLen) {
+        bool Match = true;
+        for (size_t i = 0; i < PrefixLen; ++i) {
+          if (Entry[i] != Prefix[i]) {
+            Match = false;
+            break;
+          }
+        }
+        if (Match) {
+          char Buf[32];
+          size_t n = 0;
+          for (; n < sizeof(Buf) - 1 && Entry[PrefixLen + n] && Entry[PrefixLen + n] < 128; ++n) {
+            Buf[n] = static_cast<char>(Entry[PrefixLen + n]);
+          }
+          Buf[n] = 0;
+          const uint64_t Value = std::strtoull(Buf, nullptr, 0);
+          if (Value >= FEXCore::Utils::FEX_PAGE_SIZE && !(Value & (Value - 1))) {
+            Page = Value;
+          }
+          break;
+        }
+      }
+      Entry += Len + 1;
     }
     return Page;
   }();
