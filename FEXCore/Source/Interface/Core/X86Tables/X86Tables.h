@@ -240,6 +240,9 @@ struct DecodedInst {
   uint8_t ModRM;
   uint8_t SIB;
   uint8_t InstSize;
+  // Offset from PC of the byte that failed the executability check. Equal to InstSize unless a
+  // partial decode stopped inside a multi-byte field that crossed into a non-executable range.
+  uint8_t FaultOffset;
   int8_t REXIndex;
 };
 

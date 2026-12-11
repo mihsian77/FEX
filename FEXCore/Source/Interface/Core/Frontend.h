@@ -159,6 +159,8 @@ private:
   uint64_t ExecutableRangeEnd {};
   bool ExecutableRangeWritable {};
   bool HitNonExecutableRange {};
+  // Offset from the instruction start of the first byte that failed the executability check.
+  uint64_t NonExecByteOffset {};
   bool HitBadRelocation {};
   uint32_t HitBreakpoint {~0U};
 

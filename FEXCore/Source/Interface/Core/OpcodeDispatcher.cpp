@@ -5338,8 +5338,10 @@ void OpDispatchBuilder::NoExecOrPartialOp(OpcodeArgs) {
   // Partial decoded or fully no-exec instruction.
   // Get the RIP inside the instruction where it failed to decode.
   // - Full no-exec will be the first byte.
-  // - Partial will be the first byte that failed to decode.
-  auto RelocatedPC = GetRelocatedPC(Op, 0);
+  // - Partial will be the first byte that failed the executability check, which can sit past
+  //   InstSize when a multi-byte field crosses into a non-executable range.
+  const int64_t FaultDelta = static_cast<int64_t>(Op->FaultOffset) - static_cast<int64_t>(Op->InstSize);
+  auto RelocatedPC = GetRelocatedPC(Op, FaultDelta);
 
   BreakOp(Op,
           FEXCore::IR::BreakDefinition {

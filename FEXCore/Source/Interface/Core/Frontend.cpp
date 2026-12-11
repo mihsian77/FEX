@@ -134,6 +134,7 @@ int32_t Decoder::CheckRangeExecutable(uint64_t Address, uint64_t Size) {
 uint8_t Decoder::ReadByte() {
   std::optional<uint8_t> Byte = PeekByte(0);
   if (!Byte || InstructionSize == MAX_INST_SIZE) {
+    NonExecByteOffset = InstructionSize;
     HitNonExecutableRange = true;
     // Pretend we read 0, the main decode loop will see HitNonExecutableRange and rollback the instruction.
     return 0;
@@ -149,6 +150,7 @@ std::optional<uint8_t> Decoder::PeekByte(uint8_t Offset) {
   if (CheckRangeExecutable(ByteAddress, 1) == 1) {
     return InstStream.AdjustedInstStream[InstructionSize + Offset];
   } else {
+    NonExecByteOffset = InstructionSize + Offset;
     return std::nullopt;
   }
 }
@@ -164,6 +166,14 @@ std::pair<uint64_t, bool> Decoder::ReadData(uint8_t Size) {
   if (ReadableSize == Size) {
     std::memcpy(&Res, &InstStream.AdjustedInstStream[InstructionSize], Size);
   } else {
+    // CheckRangeExecutable returns the negated count of unreadable trailing bytes, so the first
+    // unreadable byte sits that many bytes before the end of the field. Anything else (the
+    // wraparound case) keeps the field start, which is what was reported before.
+    uint64_t NonExecOffset = InstructionSize;
+    if (ReadableSize < 0 && static_cast<uint64_t>(-ReadableSize) <= Size) {
+      NonExecOffset += Size - static_cast<uint64_t>(-ReadableSize);
+    }
+    NonExecByteOffset = NonExecOffset;
     HitNonExecutableRange = true;
     // See PeekByte, this specific case may cause some executable memory to read as 0 but it doesn't matter as the entire instruction will be rolled back anyway.
     Res = 0;
@@ -1108,6 +1118,7 @@ void Decoder::DecodeREXIfValid(int8_t ExpectedOffset) {
 Decoder::DecodedBlockStatus Decoder::DecodeInstruction(uint64_t PC) {
   // Will be set if DecodeInstructionImpl tries to read non-executable memory
   HitNonExecutableRange = false;
+  NonExecByteOffset = 0;
   HitBadRelocation = false;
   HitBreakpoint = ~0U;
   auto ErrorDuringDecoding = DecodeInstructionImpl(PC);
@@ -1124,6 +1135,7 @@ Decoder::DecodedBlockStatus Decoder::DecodeInstruction(uint64_t PC) {
     // A decode error can be caused by substituting zero for an inaccessible
     // instruction byte, so the instruction fetch fault takes priority.
     if (HitNonExecutableRange) {
+      DecodeInst->FaultOffset = static_cast<uint8_t>(std::min<uint64_t>(NonExecByteOffset, MAX_INST_SIZE));
       return DecodeInst->InstSize ? DecodedBlockStatus::PARTIAL_DECODE_INST : DecodedBlockStatus::NOEXEC_INST;
     }
 
