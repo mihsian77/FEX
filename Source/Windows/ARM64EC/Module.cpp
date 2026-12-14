@@ -1308,7 +1308,7 @@ NTSTATUS ThreadInit() {
   }
 
   CPUArea.ThreadState() = Thread;
-  CPUArea.Area->SuspendDoorbell = reinterpret_cast<ULONG*>(&Thread->CurrentFrame->SuspendDoorbell);
+  CPUArea.Area->SuspendDoorbell = reinterpret_cast<ULONG*>(&Thread->InterruptFaultPage.InternalData.SuspendDoorbell);
   return STATUS_SUCCESS;
 }
 

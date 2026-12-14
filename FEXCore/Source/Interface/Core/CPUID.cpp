@@ -683,6 +683,8 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_07h(uint32_t Leaf) const {
   // Without these features the implementation is so slow that it is likely
   // to harm performance.
   const uint32_t SupportsAVXVNNI = SupportsAVX() && (CTX->HostFeatures.SupportsI8MM || CTX->HostFeatures.SupportsDotProd);
+  const uint32_t SupportsAVXConvert = SupportsAVX() && CTX->HostFeatures.SupportsBF16;
+  const uint32_t SupportsAVXIFMA = SupportsAVX() && CTX->HostFeatures.SupportsSVE();
 
   if (Leaf == 0) {
 #ifndef _WIN32
@@ -706,9 +708,8 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_07h(uint32_t Leaf) const {
     const uint32_t X87DataPtrExcept = (CTX->Config.JITFeatures & FEXCore::Config::JITFeatures::ENABLEX87FIP) == 0;
 
     // Number of subfunctions
-    // TODO: For now, subfunction 1 only exposes AVX-VNNI so we make it conditional
-    // on AVX-VNNI support. We should revisit this if/when we add more to this leaf.
-    Res.eax = SupportsAVXVNNI;
+    Res.eax = (SupportsAVXVNNI || SupportsAVXConvert || SupportsAVXIFMA) ? 1 : 0;
+
     Res.ebx = (1 << 0) |                       // FS/GS support
               (0 << 1) |                       // TSC adjust MSR
               (0 << 2) |                       // SGX
@@ -808,9 +809,6 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_07h(uint32_t Leaf) const {
               (0 << 30) |                  // Arch capabilities - MSR module specific
               (0 << 31);                   // SSBD - Speculative Store Bypass Disable
   } else if (Leaf == 1) {
-    const uint32_t SupportsAVXConvert = SupportsAVX() && CTX->HostFeatures.SupportsBF16;
-    const uint32_t SupportsAVXIFMA = SupportsAVX() && CTX->HostFeatures.SupportsSVE();
-
     Res.eax = (0U << 0) |               // SHA512
               (0U << 1) |               // SM3
               (0U << 2) |               // SM4
@@ -1026,7 +1024,7 @@ static_assert(GitString.size() < 32);
 // Hypervisor CPUID information leaf
 FEXCore::CPUID::FunctionResults CPUIDEmu::Function_4000_0001h(uint32_t Leaf) const {
   FEXCore::CPUID::FunctionResults Res {};
-  constexpr uint32_t MaximumSubLeafNumber = 10;
+  constexpr uint32_t MaximumSubLeafNumber = 11;
   if (Leaf == 0) {
     // EAX[3:0] Is the host architecture that FEX is running under
 #ifdef ARCHITECTURE_x86_64
@@ -1076,8 +1074,12 @@ FEXCore::CPUID::FunctionResults CPUIDEmu::Function_4000_0001h(uint32_t Leaf) con
     memcpy(&Res.eax, &ARMRegisters.ZFR0, sizeof(uint64_t));
     memcpy(&Res.ecx, &ARMRegisters.SMFR0, sizeof(uint64_t));
   } else if (Leaf == 10) {
-    // CTR, Reserved
+    // CTR, FPFR0
     memcpy(&Res.eax, &ARMRegisters.CTR, sizeof(uint64_t));
+    memcpy(&Res.ecx, &ARMRegisters.FPFR0, sizeof(uint64_t));
+  } else if (Leaf == 11) {
+    // MMFR4, Reserved
+    memcpy(&Res.eax, &ARMRegisters.MMFR4, sizeof(uint64_t));
   }
 
   return Res;
