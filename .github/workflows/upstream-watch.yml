@@ -21,7 +21,8 @@ jobs:
         run: |
           set -e
           BASE=$(python3 -c "import json;print(json.load(open('ci/upstream-baseline.json'))['tag'])")
-          NEW=$(curl -fsSL "https://api.github.com/repos/FEX-Emu/FEX/tags?per_page=1" \
+          NEW=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/FEX-Emu/FEX/tags?per_page=1" \
             | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['name'])")
           echo "baseline=$BASE"
           echo "upstream_latest=$NEW"
