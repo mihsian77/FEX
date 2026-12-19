@@ -1,0 +1,217 @@
+name: upstream-canary
+
+on:
+  schedule:
+    # 每天 UTC 02:30（北京时间 10:30），排在 upstream-watch 之后。
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Ignore baseline/cache and run canary now"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-canary-fex
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      upstream_ref: ${{ steps.check.outputs.upstream_ref }}
+      upstream_sha: ${{ steps.check.outputs.upstream_sha }}
+      short: ${{ steps.check.outputs.short }}
+      state_key: ${{ steps.check.outputs.state_key }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstream tag against baseline
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          BASE=$(python3 -c "import json;print(json.load(open('ci/upstream-baseline.json'))['tag'])")
+          JSON=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/FEX-Emu/FEX/tags?per_page=1")
+          NEW=$(printf '%s' "$JSON" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['name'])")
+          SHA=$(printf '%s' "$JSON" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['commit']['sha'])")
+          echo "baseline=$BASE upstream_tag=$NEW upstream_sha=$SHA force=$FORCE"
+          if [ "$NEW" = "$BASE" ] && [ "$FORCE" != "true" ]; then
+            echo "上游 tag 与基线一致，跳过"
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          SHORT="$NEW"
+          KEY="$NEW"
+          if [ "$FORCE" = "true" ]; then KEY="${NEW}-force-${GITHUB_RUN_ID}"; fi
+          {
+            echo "should_run=true"
+            echo "upstream_ref=$NEW"
+            echo "upstream_sha=$SHA"
+            echo "short=$SHORT"
+            echo "state_key=$KEY"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: wow64fex
+            triple: aarch64-w64-mingw32
+            dll: libwow64fex.dll
+          - target: arm64ecfex
+            triple: arm64ec-w64-mingw32
+            dll: libarm64ecfex.dll
+    steps:
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: .canary-marker
+          key: canary-fex-${{ matrix.target }}-${{ needs.prepare.outputs.state_key }}
+          lookup-only: true
+
+      - uses: actions/checkout@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          ref: patches
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Test merge upstream tag
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          UPSTREAM_REF: ${{ needs.prepare.outputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/FEX-Emu/FEX.git 2>/dev/null || true
+          git fetch --no-tags upstream "+refs/tags/${UPSTREAM_REF}:refs/tags/${UPSTREAM_REF}"
+          if ! git merge --no-edit --no-ff "${UPSTREAM_REF}^{commit}"; then
+            git diff --name-only --diff-filter=U > canary-conflict.txt || true
+            echo "合并冲突文件："
+            cat canary-conflict.txt || true
+            exit 1
+          fi
+          git submodule update --init --recursive
+
+      - name: Resolve llvm-mingw
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          TAG=20261202
+          PKG="llvm-mingw-${TAG}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          URL="https://github.com/mstorsjo/llvm-mingw/releases/download/${TAG}/${PKG}"
+          mkdir -p /opt/llvm-mingw
+          curl -fL "$URL" -o /tmp/llvm-mingw.tar.xz
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
+          echo "/opt/llvm-mingw/bin" >> "$GITHUB_PATH"
+          ls /opt/llvm-mingw/bin | grep -c aarch64
+
+      - name: Configure
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+            -DMINGW_TRIPLE=${{ matrix.triple }} \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_LTO=False -DENABLE_ASSERTIONS=False \
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=False -DBUILD_TESTING=False \
+            -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cmake --build build --target ${{ matrix.target }} --parallel "$(nproc)"
+
+      - name: Verify
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          DLL=$(find build -name "${{ matrix.dll }}" | head -1)
+          test -n "$DLL" || { echo "dll not produced"; find build -name '*.dll'; exit 1; }
+          file -b "$DLL"
+          ls -l "$DLL"
+          echo "DLL_PATH=$DLL" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: canary-fex-${{ matrix.target }}-${{ needs.prepare.outputs.short }}
+          path: ${{ env.DLL_PATH }}
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: conflict-fex-${{ matrix.target }}-${{ needs.prepare.outputs.short }}
+          path: canary-conflict.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Write canary marker
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
+        run: printf '%s\n' "$UPSTREAM_SHA" > .canary-marker
+
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: .canary-marker
+          key: canary-fex-${{ matrix.target }}-${{ needs.prepare.outputs.state_key }}
+
+  report:
+    needs: [prepare, build]
+    if: always() && needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        if: needs.build.result != 'success'
+        continue-on-error: true
+        with:
+          pattern: conflict-*
+          path: conflicts
+
+      - name: Open, update or close canary issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UP_SHORT: ${{ needs.prepare.outputs.short }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          SEARCH="canary FEX ${UP_SHORT} in:title"
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$SEARCH" --json number --jq '.[0].number // empty')
+          if [ "$BUILD_RESULT" != "success" ]; then
+            {
+              echo "上游 \`FEX-Emu/FEX\` 的 \`${UP_SHORT}\` 试合并构建未通过。"
+              echo
+              echo "- build: \`${BUILD_RESULT}\`"
+              echo "- Run: ${RUN_URL}"
+              echo
+              echo "冲突文件："
+              if [ -d conflicts ] && find conflicts -type f | grep -q .; then
+                find conflicts -type f -print -exec sed 's/^/  /' {} \;
+              else
+                echo "无冲突文件（构建或校验失败，请查看 run 日志）"
+              fi
+            } > /tmp/canary-issue.md
+            TITLE="canary: FEX 试合并 ${UP_SHORT} 失败"
+            if [ -n "$NUM" ]; then
+              gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/canary-issue.md
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/canary-issue.md
+            fi
+          elif [ -n "$NUM" ]; then
+            gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body "后续 canary 已通过：${RUN_URL}"
+            gh issue close "$NUM" --repo "$GITHUB_REPOSITORY"
+          fi
