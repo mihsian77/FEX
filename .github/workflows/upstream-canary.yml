@@ -89,6 +89,12 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Configure git identity for test merge
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Test merge upstream tag
         if: steps.cache.outputs.cache-hit != 'true'
         env:
