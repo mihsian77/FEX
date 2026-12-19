@@ -24,38 +24,35 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
-      upstream_ref: ${{ steps.check.outputs.upstream_ref }}
       upstream_sha: ${{ steps.check.outputs.upstream_sha }}
       short: ${{ steps.check.outputs.short }}
       state_key: ${{ steps.check.outputs.state_key }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check upstream tag against baseline
+      - name: Check upstream main against baseline commit
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ github.event.inputs.force || 'false' }}
         run: |
           set -euo pipefail
-          BASE=$(python3 -c "import json;print(json.load(open('ci/upstream-baseline.json'))['tag'])")
-          JSON=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/FEX-Emu/FEX/tags?per_page=1")
-          NEW=$(printf '%s' "$JSON" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['name'])")
-          SHA=$(printf '%s' "$JSON" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['commit']['sha'])")
-          echo "baseline=$BASE upstream_tag=$NEW upstream_sha=$SHA force=$FORCE"
-          if [ "$NEW" = "$BASE" ] && [ "$FORCE" != "true" ]; then
-            echo "上游 tag 与基线一致，跳过"
+          BASE=$(python3 -c "import json;print(json.load(open('ci/upstream-baseline.json'))['commit'])")
+          UP=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/FEX-Emu/FEX/commits/main \
+            | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])")
+          echo "baseline=$BASE upstream=$UP force=$FORCE"
+          if [ "$UP" = "$BASE" ] && [ "$FORCE" != "true" ]; then
+            echo "上游 main 与基线一致，跳过"
             echo "should_run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          SHORT="$NEW"
-          KEY="$NEW"
-          if [ "$FORCE" = "true" ]; then KEY="${NEW}-force-${GITHUB_RUN_ID}"; fi
+          SHORT=${UP:0:9}
+          KEY="$UP"
+          if [ "$FORCE" = "true" ]; then KEY="${UP}-force-${GITHUB_RUN_ID}"; fi
           {
             echo "should_run=true"
-            echo "upstream_ref=$NEW"
-            echo "upstream_sha=$SHA"
+            echo "upstream_sha=$UP"
             echo "short=$SHORT"
             echo "state_key=$KEY"
           } >> "$GITHUB_OUTPUT"
@@ -95,15 +92,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Test merge upstream tag
+      - name: Test merge upstream main
         if: steps.cache.outputs.cache-hit != 'true'
         env:
-          UPSTREAM_REF: ${{ needs.prepare.outputs.upstream_ref }}
+          UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
         run: |
           set -euo pipefail
           git remote add upstream https://github.com/FEX-Emu/FEX.git 2>/dev/null || true
-          git fetch --no-tags upstream "+refs/tags/${UPSTREAM_REF}:refs/tags/${UPSTREAM_REF}"
-          if ! git merge --no-edit --no-ff "${UPSTREAM_REF}^{commit}"; then
+          git fetch --no-tags upstream main
+          git cat-file -e "${UPSTREAM_SHA}^{commit}"
+          if ! git merge --no-edit --no-ff "${UPSTREAM_SHA}"; then
             git diff --name-only --diff-filter=U > canary-conflict.txt || true
             echo "合并冲突文件："
             cat canary-conflict.txt || true
@@ -199,7 +197,7 @@ jobs:
           NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$SEARCH" --json number --jq '.[0].number // empty')
           if [ "$BUILD_RESULT" != "success" ]; then
             {
-              echo "上游 \`FEX-Emu/FEX\` 的 \`${UP_SHORT}\` 试合并构建未通过。"
+              echo "上游 main \`FEX-Emu/FEX\` 的 \`${UP_SHORT}\` 试合并构建未通过。"
               echo
               echo "- build: \`${BUILD_RESULT}\`"
               echo "- Run: ${RUN_URL}"
