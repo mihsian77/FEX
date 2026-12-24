@@ -64,7 +64,7 @@ cmake --build build-wow64 --target wow64fex
 
 ## 已知问题
 
-`Source/Windows/ARM64EC/Module.S` 第 76-81 行使用 `X23` / `W23`，编译器报 `register X23 is disallowed on ARM64EC`。这是上游代码问题，编译可过（仅 warning）。运行时是否受影响未验证，需真机确认。若 EC 模式启动即崩，优先查此处。
+`Source/Windows/ARM64EC/Module.S` 第 76-81 行使用 `X23` / `W23`，编译器报 `register X23 is disallowed on ARM64EC`。这是上游代码问题，编译可过（仅 warning）。若 EC 模式启动即崩，优先查此处。
 
 ## 与上游补丁的关系
 
@@ -74,7 +74,7 @@ patches 分支 README 登记了 6 条，全部评估过，逐条裁决：
 |---|---|---|---|
 | `#6072` | WOW64 路径 offline code cache 修复 | +79-16 | 不纳入。本项目未启用 `FEX_ENABLECODECACHINGWIP`（`fexcore_env_vars.json` 无此项，源码无引用） |
 | `#5873` | `mmap` MAP_32BIT 地址提示 | +31-15 | 不纳入。改 `LinuxEmulation/LinuxAllocator.cpp`，Linux 侧 |
-| `#6081` | 多线程同时未命中时只编译一次 guest 入口 | 核心 +11 | **候选**，在 2611.1 上 `apply --check` 通过，2612 上未复验，未打入。理由是并发锁改动未经真机验证，按 MVP 原则先跑通现有版本 |
+| `#6081` | 多线程同时未命中时只编译一次 guest 入口 | 核心 +11 | 暂未纳入；并发锁改动尚未做真机验证。 |
 | `#5500` | CodeCache `SaveData` 接受多线程 | +814-265 | 不纳入。同 `#6072`，不用 code cache |
 | `#6040` | `LookupCache` 按 `RLIMIT_DATA` 按需提交 | +98-12 | 不纳入。`RLIMIT_DATA` 在本项目场景不设限 |
 | `#5025` | x87 quiet/signalling NaN 传播重实现 | +10006-2390 | 不纳入。万行级重构，上游未合，风险不可控 |
