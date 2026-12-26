@@ -1,11 +1,11 @@
 # FEX fork 说明
 
-面向 Winlator 的 FEX 移植，基线是上游 `FEX-2612` tag。上游代码保持原样，只叠加 Android / WOW64 相关补丁。
+面向 Winlator 的 FEX 移植，跟随上游 `FEX-Emu/FEX` main 的发布基线。上游代码保持原样，只叠加 Android / WOW64 与移植兼容补丁。
 
 ## 基线
 
 - 上游：`FEX-Emu/FEX`
-- 基线 tag：`FEX-2612`（commit `76adaa0f69d5534cd4d6978983d3a165ae39242c`）
+- 基线：`1a5f14aa0`（tag `FEX-2612.1` 之后的 main 快照）
 - 上游最新 tag 与基线的差距记在 `ci/upstream-baseline.json`，巡检 workflow 会比对
 
 ## 分支
@@ -23,6 +23,7 @@
 - `WOW64`：FEX 线程初始化前保护异常处理路径
 - `WIN`：不可访问的软件中断门报成访问违规，不再直接崩
 - `Config`：应用配置无法解析时忽略，不致命退出
+- 其余补丁：上游 PR 移植（inline SMC 方向标志、处理器数量、代码缓存重定位等）、Windows 线程与地址空间收敛、离线编译器修复，按 `patches` 分支提交记录为准
 
 构建配方见 `patches/BUILD-RECIPE.md`。
 
