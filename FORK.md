@@ -5,7 +5,7 @@
 ## 基线
 
 - 上游：`FEX-Emu/FEX`
-- 基线：`1a5f14aa0`（tag `FEX-2612.1` 之后的 main 快照）
+- 基线：`1a5f14aa0`（tag `FEX-2612.1`）
 - 上游最新 tag 与基线的差距记在 `ci/upstream-baseline.json`，巡检 workflow 会比对
 
 ## 分支
