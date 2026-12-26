@@ -1,12 +1,13 @@
 # FEX fork 说明
 
-面向 Winlator 的 FEX 移植，跟随上游 `FEX-Emu/FEX` main 的发布基线。上游代码保持原样，只叠加 Android / WOW64 与移植兼容补丁。
+面向 Winlator 的 FEX 移植，跟随上游 `FEX-Emu/FEX` main，以 main commit 为同步基线。上游代码保持原样，只叠加 Android / WOW64 与移植兼容补丁。
 
 ## 基线
 
 - 上游：`FEX-Emu/FEX`
-- 基线：`1a5f14aa0`（tag `FEX-2612.1`）
-- 上游最新 tag 与基线的差距记在 `ci/upstream-baseline.json`，巡检 workflow 会比对
+- 基线：main `1a5f14aa0`
+- 上游 tag `FEX-2612.1` 指向 release 分支的 `89de35899`，不在 main 基线上，不能当作基线 tag
+- 基线与最近一次上游 tag 记录在 `ci/upstream-baseline.json`；`upstream-canary` 比对 main，`upstream-watch` 只提示新 tag
 
 ## 分支
 

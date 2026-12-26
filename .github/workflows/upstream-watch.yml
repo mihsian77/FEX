@@ -41,8 +41,8 @@ jobs:
 
           gh issue create \
             --title "upstream: FEX 新 tag ${NEW}" \
-            --body "上游出了新 tag \`${NEW}\`，本仓基线还是 \`${BASE}\`。
+            --body "上游出了新 tag \`${NEW}\`，仓库上次记录的是 \`${BASE}\`。
 
-          本仓按 tag 跟进，不跟 main。评估合入前先看 \`patches/BUILD-RECIPE.md\` 的 cmake 参数是否还适用。
+          本仓主基线跟 main，由 upstream-canary 比对；这里只提示 release tag。评估合入前先确认 tag 与 main 的差异，以及 \`patches/BUILD-RECIPE.md\` 的 cmake 参数是否还适用。
 
           对比：https://github.com/FEX-Emu/FEX/compare/${BASE}...${NEW}"

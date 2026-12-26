@@ -1,9 +1,10 @@
 # ci
 
-`upstream-baseline.json` 记录 FEX 侧当前跟到的上游 tag，巡检 workflow 按它比对。
+`upstream-baseline.json` 记录 FEX patches 支的主基线 commit，以及最近一次已知的上游 release tag。
 
-- `tag`：本仓 patches 支的基线 tag
-- `commit`：该 tag 对应的 commit
+- `commit`：patches 支当前合入的上游 main commit
+- `tag`：最近一次已知的上游 release tag，仅供 `upstream-watch` 提醒；它不一定在 main 基线链上
+- `tag_commit`：该 tag 指向的 commit
 - `updated`：最近一次更新日期
 
-上游出新 tag 时，巡检会开 issue，人评估合入后再改这里的字段。
+`upstream-canary` 以 `commit` 为基线比对上游 main；`upstream-watch` 只在新 tag 出现时开 issue，合入前需另行评估 tag 与 main 的差异。
