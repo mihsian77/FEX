@@ -75,6 +75,7 @@ void SynchronousExceptionHandler(FEXCore::Context::Context* CTX, FEXCore::Core::
   switch (Fault.Signal) {
   case FEXCore::Core::FAULT_SIGILL: asm volatile("hlt #0"); break;
   case FEXCore::Core::FAULT_SIGTRAP: asm volatile("brk #0"); break;
+  case FEXCore::Core::FAULT_SIGFPE:
   case FEXCore::Core::FAULT_SIGSEGV: asm volatile("mov x0, #0; ldr x0, [x0];" ::: "x0"); break;
   default: LogMan::Msg::AFmt("Unknown fault signal {}!", Fault.Signal);
   }
@@ -674,6 +675,11 @@ void SignalDelegator::HandleGuestSignal(FEX::HLE::ThreadStateObject* ThreadObjec
   auto Thread = ThreadObject->Thread;
   ucontext_t* _context = (ucontext_t*)UContext;
   auto SigInfo = *static_cast<siginfo_t*>(Info);
+
+  if (Thread->CurrentFrame->SynchronousFaultData.FaultToTopAndGeneratedException &&
+      Thread->CurrentFrame->SynchronousFaultData.Signal == FEXCore::Core::FAULT_SIGFPE) {
+    Signal = SIGFPE;
+  }
 
   // Let the host take first stab at handling the signal
   SignalHandler& Handler = HostHandlers[Signal];
